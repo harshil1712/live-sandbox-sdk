@@ -4,9 +4,9 @@
  */
 {
 	"$schema": "node_modules/wrangler/config-schema.json",
-	"name": "my-sandbox",
+	"name": "live-sandbox-sdk",
 	"main": "src/index.ts",
-	"compatibility_date": "2025-05-06",
+	"compatibility_date": "2026-01-06",
 	"compatibility_flags": [
 		"nodejs_compat"
 	],
