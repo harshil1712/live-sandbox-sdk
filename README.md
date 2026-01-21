@@ -67,61 +67,182 @@ npm run dev
 
 ---
 
-## Exercise 1: First Sandbox
+## Exercise 2: AI Code Executor
 
-**Current Branch:** `main`
+**Current Branch:** `exercise-2`
 
 ### What You'll Build
 
-In this exercise, you'll create your first sandbox and learn the fundamentals:
-- Basic command execution endpoint
-- File operations endpoint
-- Understanding of Sandbox SDK architecture
+In this exercise, you'll build an AI-powered code executor that combines LLMs with secure sandbox execution:
+- Direct JavaScript code execution endpoint
+- AI-powered code generation and execution
+- LLM response parsing and code extraction
+- Integration with Cloudflare Workers AI
 
 ### Project Structure
 
 ```
 my-sandbox/
 ├── src/
-│   └── index.ts          # Worker with sandbox integration
-├── wrangler.jsonc        # Cloudflare Workers configuration
+│   └── index.ts          # Worker with AI + Sandbox integration
+├── wrangler.jsonc        # Cloudflare Workers configuration (with AI binding)
 ├── Dockerfile            # Container definition
 └── package.json          # Dependencies
 ```
 
 ### API Endpoints
 
-#### 1. `/run` - Execute Commands
+#### 1. `/code` - Direct JavaScript Execution
 
-Executes a simple shell command and returns the output.
+Executes JavaScript code directly in the sandbox using the `runCode` API.
 
 ```bash
-curl http://localhost:8787/run
+curl http://localhost:8787/code
 ```
 
 **Response:**
 ```json
 {
-  "output": "2 + 2 = 4\n",
+  "code": 0,
   "error": "",
-  "exitCode": 0,
-  "success": true
+  "stdout": ["Hello World"]
 }
 ```
 
-#### 2. `/file` - File Operations
+**What it does:**
+- Creates a JavaScript code context
+- Executes `console.log('Hello World')`
+- Returns the execution result, logs, and any errors
 
-Creates a file, reads it back, and returns the contents.
+#### 2. `/vibe` - AI-Powered Code Generation & Execution
+
+Takes natural language input, generates JavaScript code using AI, and executes it securely.
 
 ```bash
-curl http://localhost:8787/file
+curl -X POST http://localhost:8787/vibe \
+  -H "Content-Type: application/json" \
+  -d '{"input": "Write a function that calculates the fibonacci sequence"}'
 ```
 
 **Response:**
 ```json
 {
-  "content": "Hello, Sandbox!",
+  "extractedCode": "function fibonacci(n) {\n  if (n <= 1) return n;\n  return fibonacci(n-1) + fibonacci(n-2);\n}\nconsole.log(fibonacci(10));",
+  "executionResult": "55\n"
 }
+```
+
+**How it works:**
+1. Accepts user input in natural language
+2. Sends request to Cloudflare Workers AI (`@cf/openai/gpt-oss-20b`)
+3. Extracts JavaScript code from the LLM response (handles code blocks)
+4. Writes the code to the sandbox filesystem
+5. Executes the code using `node`
+6. Returns both the generated code and execution output
+
+**Key Features:**
+- Code extraction from markdown code blocks (```javascript or ```js)
+- Secure execution in isolated sandbox environment
+- Support for multiple code blocks in a single response
+- Fallback to raw text if no code blocks found
+
+### Key Concepts Covered
+
+**1. Code Context Creation**
+```typescript
+const ctx = await sandbox.createCodeContext({ language: "javascript" });
+```
+Creates an isolated execution context for running code.
+
+**2. AI Integration**
+```typescript
+const response = await env.AI.run("@cf/openai/gpt-oss-20b", {
+  instructions: "You are a JavaScript developer...",
+  input: userInput
+});
+```
+Uses Cloudflare Workers AI to generate code from natural language.
+
+**3. Sandbox File Operations**
+```typescript
+await sandbox.writeFile("/workspace/index.js", code);
+const result = await sandbox.exec("node /workspace/index.js");
+```
+Write files to the sandbox and execute them securely.
+
+**4. Code Extraction**
+The `extractCodeFromResponse()` function parses LLM responses to extract JavaScript code blocks, handling various markdown formats.
+
+```ts
+function extractCodeFromResponse(response: any): string | null {
+  try {
+    // Navigate to the message content
+    if (!response.output || !Array.isArray(response.output)) {
+      return null;
+    }
+
+    // Find the assistant message (type: "message", role: "assistant")
+    const message = response.output.find(
+      (item: any) => item.type === "message" && item.role === "assistant",
+    );
+
+    if (!message || !message.content || !Array.isArray(message.content)) {
+      return null;
+    }
+
+    // Get the text content
+    const textContent = message.content.find(
+      (item: any) => item.type === "output_text",
+    );
+    if (!textContent || !textContent.text) {
+      return null;
+    }
+
+    const text = textContent.text;
+
+    // Extract all JavaScript/JS code blocks
+    const codeBlockRegex = /```(?:javascript|js)\n([\s\S]*?)```/g;
+    const matches = [];
+    let match;
+
+    while ((match = codeBlockRegex.exec(text)) !== null) {
+      matches.push(match[1].trim());
+    }
+
+    // If we found code blocks, join them with newlines
+    if (matches.length > 0) {
+      return matches.join("\n\n");
+    }
+
+    // Fallback: return raw text if no code blocks found
+    return text.trim();
+  } catch (error) {
+    return null;
+  }
+}
+```
+
+### Configuration
+
+This exercise requires two bindings in `wrangler.jsonc`:
+
+1. **AI Binding** - For LLM access
+```json
+"ai": {
+  "binding": "AI"
+}
+```
+
+2. **Sandbox Container** - For code execution
+```json
+"containers": [
+  {
+    "class_name": "Sandbox",
+    "image": "./Dockerfile",
+    "instance_type": "lite",
+    "max_instances": 1
+  }
+]
 ```
 
 ### Deploy to Production
