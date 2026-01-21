@@ -36,12 +36,12 @@ Before starting, make sure you have:
 
 This workshop uses Git branches for each exercise:
 
-| Branch              | Exercise    | Description                |
-| ------------------- | ----------- | -------------------------- |
-| `main`              | Exercise 1  | First Sandbox & Basics     |
-| `exercise-2`        | Exercise 2  | AI Code Executor           |
-| `exercise-3`        | Exercise 3  | Secure Configuration       |
-| _More coming soon!_ | Exercise 4+ | Additional advanced topics |
+| Branch              | Exercise    | Description                  |
+| ------------------- | ----------- | ---------------------------- |
+| `main`              | Exercise 1  | First Sandbox & Basics       |
+| `exercise-2`        | Exercise 2  | AI Code Executor             |
+| `exercise-3`        | Exercise 3  | Live Development Environment |
+| _More coming soon!_ | Exercise 4+ | Additional advanced topics   |
 
 Each branch builds on concepts from previous exercises.
 
@@ -266,7 +266,7 @@ npm run cf-typegen  # Generate Cloudflare types
 
 ### Workshop Materials
 
-- 📊 [Workshop Slides](../slides/slides-cf-sandbox-talk) - Full presentation deck
+- 📊 [Workshop Slides](https://harshil.dev/slides/sandbox) - Full presentation deck
 
 ### Documentation
 
