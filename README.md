@@ -36,12 +36,12 @@ Before starting, make sure you have:
 
 This workshop uses Git branches for each exercise:
 
-| Branch              | Exercise    | Description                |
-| ------------------- | ----------- | -------------------------- |
-| `main`              | Exercise 1  | First Sandbox & Basics     |
-| `exercise-2`        | Exercise 2  | AI Code Executor           |
-| `exercise-3`        | Exercise 3  | Secure Configuration       |
-| _More coming soon!_ | Exercise 4+ | Additional advanced topics |
+| Branch              | Exercise    | Description                  |
+| ------------------- | ----------- | ---------------------------- |
+| `main`              | Exercise 1  | First Sandbox & Basics       |
+| `exercise-2`        | Exercise 2  | AI Code Executor             |
+| `exercise-3`        | Exercise 3  | Live Development Environment |
+| _More coming soon!_ | Exercise 4+ | Additional advanced topics   |
 
 Each branch builds on concepts from previous exercises.
 
@@ -67,173 +67,115 @@ npm run dev
 
 ---
 
-## Exercise 2: AI Code Executor
+## Exercise 3: Live Development Environment
 
-**Current Branch:** `exercise-2`
+**Current Branch:** `exercise-3`
 
 ### What You'll Build
 
-In this exercise, you'll build an AI-powered code executor that combines LLMs with secure sandbox execution:
-- Direct JavaScript code execution endpoint
-- AI-powered code generation and execution
-- LLM response parsing and code extraction
-- Integration with Cloudflare Workers AI
+In this exercise, you'll build a live development environment that runs entirely in a sandbox:
+- Clone Git repositories directly into the sandbox
+- Install dependencies and run dev servers inside isolated environments
+- Stream process logs in real-time
+- Expose sandbox ports to make services accessible externally
+- Manage long-running processes securely
 
 ### Project Structure
 
 ```
 my-sandbox/
 ├── src/
-│   └── index.ts          # Worker with AI + Sandbox integration
-├── wrangler.jsonc        # Cloudflare Workers configuration (with AI binding)
-├── Dockerfile            # Container definition
+│   └── index.ts          # Worker with sandbox process management
+├── wrangler.jsonc        # Cloudflare Workers configuration
+├── Dockerfile            # Container definition with EXPOSE directive
 └── package.json          # Dependencies
 ```
 
 ### API Endpoints
 
-#### 1. `/code` - Direct JavaScript Execution
+#### `/vibe` - Spin Up a Live React Dev Environment
 
-Executes JavaScript code directly in the sandbox using the `runCode` API.
+Clones a Vite React repository, installs dependencies, starts the dev server, and exposes it publicly.
 
 ```bash
-curl http://localhost:8787/code
+curl -X POST http://localhost:8787/vibe
 ```
 
 **Response:**
 ```json
 {
-  "code": 0,
-  "error": "",
-  "stdout": ["Hello World"]
-}
-```
-
-**What it does:**
-- Creates a JavaScript code context
-- Executes `console.log('Hello World')`
-- Returns the execution result, logs, and any errors
-
-#### 2. `/vibe` - AI-Powered Code Generation & Execution
-
-Takes natural language input, generates JavaScript code using AI, and executes it securely.
-
-```bash
-curl -X POST http://localhost:8787/vibe \
-  -H "Content-Type: application/json" \
-  -d '{"input": "Write a function that calculates the fibonacci sequence"}'
-```
-
-**Response:**
-```json
-{
-  "extractedCode": "function fibonacci(n) {\n  if (n <= 1) return n;\n  return fibonacci(n-1) + fibonacci(n-2);\n}\nconsole.log(fibonacci(10));",
-  "executionResult": "55\n"
+  "url": "https://your-worker.your-subdomain.workers.dev/sandbox/my-sandbox/8080/"
 }
 ```
 
 **How it works:**
-1. Accepts user input in natural language
-2. Sends request to Cloudflare Workers AI (`@cf/openai/gpt-oss-20b`)
-3. Extracts JavaScript code from the LLM response (handles code blocks)
-4. Writes the code to the sandbox filesystem
-5. Executes the code using `node`
-6. Returns both the generated code and execution output
+1. Clones the Vite React repository using `gitCheckout()`
+2. Installs npm dependencies inside the sandbox
+3. Starts the Vite dev server as a long-running process using `startProcess()`
+4. Streams process logs in the background using `parseSSEStream()` and `waitUntil()`
+5. Exposes port 8080 to make the dev server accessible externally
+6. Returns the public URL where the React app is running
 
 **Key Features:**
-- Code extraction from markdown code blocks (```javascript or ```js)
-- Secure execution in isolated sandbox environment
-- Support for multiple code blocks in a single response
-- Fallback to raw text if no code blocks found
+- Full Git repository cloning in sandbox
+- Real package manager (npm) dependency installation
+- Long-running process management (dev servers, not just scripts)
+- Real-time log streaming from sandbox processes
+- Port exposure for external access to sandbox services
 
 ### Key Concepts Covered
 
-**1. Code Context Creation**
+**1. Git Checkout in Sandbox**
 ```typescript
-const ctx = await sandbox.createCodeContext({ language: "javascript" });
+await sandbox.gitCheckout("https://github.com/harshil1712/vite-react.git");
 ```
-Creates an isolated execution context for running code.
+Clones a Git repository directly into the sandbox `/workspace` directory.
 
-**2. AI Integration**
+**2. Running Commands with Working Directory**
 ```typescript
-const response = await env.AI.run("@cf/openai/gpt-oss-20b", {
-  instructions: "You are a JavaScript developer...",
-  input: userInput
+await sandbox.exec("npm i", {
+  cwd: "/workspace/vite-react",
 });
 ```
-Uses Cloudflare Workers AI to generate code from natural language.
+Execute commands in specific directories within the sandbox.
 
-**3. Sandbox File Operations**
+**3. Starting Long-Running Processes**
 ```typescript
-await sandbox.writeFile("/workspace/index.js", code);
-const result = await sandbox.exec("node /workspace/index.js");
+const server = await sandbox.startProcess("npm run dev", {
+  cwd: "/workspace/vite-react",
+});
 ```
-Write files to the sandbox and execute them securely.
+Unlike `exec()` which waits for completion, `startProcess()` starts a background process and returns immediately with a process ID.
 
-**4. Code Extraction**
-The `extractCodeFromResponse()` function parses LLM responses to extract JavaScript code blocks, handling various markdown formats.
+**4. Streaming Process Logs**
+```typescript
+import { parseSSEStream, type LogEvent } from "@cloudflare/sandbox";
+import { waitUntil } from "cloudflare:workers";
 
-```ts
-function extractCodeFromResponse(response: any): string | null {
-  try {
-    // Navigate to the message content
-    if (!response.output || !Array.isArray(response.output)) {
-      return null;
+const logStream = await sandbox.streamProcessLogs(server.id);
+
+waitUntil(
+  (async () => {
+    for await (const log of parseSSEStream<LogEvent>(logStream)) {
+      console.log(log.data);
     }
-
-    // Find the assistant message (type: "message", role: "assistant")
-    const message = response.output.find(
-      (item: any) => item.type === "message" && item.role === "assistant",
-    );
-
-    if (!message || !message.content || !Array.isArray(message.content)) {
-      return null;
-    }
-
-    // Get the text content
-    const textContent = message.content.find(
-      (item: any) => item.type === "output_text",
-    );
-    if (!textContent || !textContent.text) {
-      return null;
-    }
-
-    const text = textContent.text;
-
-    // Extract all JavaScript/JS code blocks
-    const codeBlockRegex = /```(?:javascript|js)\n([\s\S]*?)```/g;
-    const matches = [];
-    let match;
-
-    while ((match = codeBlockRegex.exec(text)) !== null) {
-      matches.push(match[1].trim());
-    }
-
-    // If we found code blocks, join them with newlines
-    if (matches.length > 0) {
-      return matches.join("\n\n");
-    }
-
-    // Fallback: return raw text if no code blocks found
-    return text.trim();
-  } catch (error) {
-    return null;
-  }
-}
+  })(),
+);
 ```
+Stream logs from running processes in real-time. Uses `waitUntil()` to handle streaming in the background without blocking the response.
+
+**5. Exposing Sandbox Ports**
+```typescript
+const exposed = await sandbox.exposePort(8080, { hostname: url.host });
+return Response.json({ url: exposed.url });
+```
+Makes internal sandbox ports accessible externally, enabling you to access web servers running inside the sandbox.
 
 ### Configuration
 
-This exercise requires two bindings in `wrangler.jsonc`:
+This exercise requires specific configuration in `wrangler.jsonc`:
 
-1. **AI Binding** - For LLM access
-```json
-"ai": {
-  "binding": "AI"
-}
-```
-
-2. **Sandbox Container** - For code execution
+**1. Sandbox Container Binding**
 ```json
 "containers": [
   {
@@ -244,6 +186,27 @@ This exercise requires two bindings in `wrangler.jsonc`:
   }
 ]
 ```
+
+**2. Durable Objects Binding**
+```json
+"durable_objects": {
+  "bindings": [
+    {
+      "class_name": "Sandbox",
+      "name": "Sandbox"
+    }
+  ]
+}
+```
+
+**Dockerfile Configuration:**
+```dockerfile
+FROM docker.io/cloudflare/sandbox:0.7.0
+
+# Required during local development to access exposed ports
+EXPOSE 8080
+```
+The `EXPOSE` directive is essential for port exposure to work in local development.
 
 ### Deploy to Production
 
@@ -266,7 +229,7 @@ npm run cf-typegen  # Generate Cloudflare types
 
 ### Workshop Materials
 
-- 📊 [Workshop Slides](../slides/slides-cf-sandbox-talk) - Full presentation deck
+- 📊 [Workshop Slides](https://harshil.dev/slides/sandbox) - Full presentation deck
 
 ### Documentation
 
